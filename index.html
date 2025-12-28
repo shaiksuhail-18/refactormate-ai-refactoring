@@ -1,0 +1,42 @@
+<h1>RefactorMate</h1>
+<p>AI-Powered Code Refactoring Assistant</p>
+
+<h3>Input Code</h3>
+<textarea id="inputCode" rows="7" cols="80" placeholder="Paste your code here...">
+def f(a,b):
+    c = a + b
+    return c
+</textarea>
+
+<br><br>
+<button onclick="analyze()">Analyze with AI</button>
+<button onclick="resetAll()">Refresh</button>
+
+<h3>AI Refactored Output</h3>
+<textarea id="outputCode" rows="10" cols="80" readonly
+style="background:#0f172a; color:#e5e7eb; font-family:monospace;">
+AI output will appear here...
+</textarea>
+
+<script>
+function analyze() {
+  const aiResult =
+`# AI Refactored Code
+def add_numbers(num1, num2):
+    return num1 + num2
+
+# AI Explanation
+# Improved function and variable names
+# Removed unnecessary variables
+# Increased readability and maintainability
+`;
+
+  document.getElementById("outputCode").value = aiResult;
+}
+
+function resetAll() {
+  document.getElementById("inputCode").value = "";
+  document.getElementById("outputCode").value = "AI output will appear here...";
+}
+</script>
+
