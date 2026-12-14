@@ -4,7 +4,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List
 
-from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -25,14 +24,6 @@ class Settings(BaseSettings):
     app_env: str = "development"
     debug: bool = False
     api_prefix: str = "/api"
-
-    # Security & JWT
-    jwt_secret_key: str = Field(
-        default="dev-only-insecure-secret-change-via-env-before-prod-32chars",
-        min_length=16,
-    )
-    jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 1440
 
     # CORS
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -62,7 +53,6 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 262144  # 256 KB
     max_code_chars: int = 150000
     ai_rate_limit_per_minute: int = 20
-    auth_rate_limit_per_minute: int = 30
 
     @property
     def cors_origin_list(self) -> List[str]:

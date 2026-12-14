@@ -24,19 +24,17 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Create your local environment file from `.env.example` (at repo root or `backend/.env`):
+Create your local environment file from `.env.example`:
 
 ```powershell
 Copy-Item ..\.env.example .env
 ```
 
-Edit `backend/.env` and set:
-- A strong `JWT_SECRET_KEY`
-- At least one AI provider credential:
-  - `GEMINI_API_KEY=...`
-  - or `OPENAI_API_KEY=...`
-  - or `ANTHROPIC_API_KEY=...`
-  - or `OLLAMA_ENABLED=true`
+Edit `backend/.env` and configure at least one AI provider credential:
+- `GEMINI_API_KEY=...`
+- or `OPENAI_API_KEY=...`
+- or `ANTHROPIC_API_KEY=...`
+- or `OLLAMA_ENABLED=true`
 
 Start the FastAPI server:
 
@@ -54,4 +52,4 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173` in your browser. Vite proxies `/api/*` requests directly to `http://127.0.0.1:8000`.
+Open `http://127.0.0.1:5173` in your browser—it opens straight to the RefactorMate Dashboard with no login required. Vite proxies `/api/*` requests directly to `http://127.0.0.1:8000`.

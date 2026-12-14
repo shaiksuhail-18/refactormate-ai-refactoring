@@ -9,7 +9,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
-import { useAuth } from "../context/AuthContext";
+import { usePreferences } from "../context/PreferencesContext";
 import { ApiError, api } from "../services/api";
 import { SUPPORTED_LANGUAGES } from "../utils/languages";
 import type {
@@ -21,23 +21,28 @@ import type {
 } from "../types";
 
 export function SettingsPage() {
-  const { user, setUser, applyTheme } = useAuth();
-  const [theme, setTheme] = useState<ThemePreference>(
-    (user?.theme_preference as ThemePreference) || "midnight"
-  );
+  const { preferences, applyTheme, savePreferences } = usePreferences();
+  const [theme, setTheme] = useState<ThemePreference>(preferences.theme_preference);
   const [defaultLang, setDefaultLang] = useState<SupportedLanguage>(
-    (user?.preferred_language as SupportedLanguage) || "python"
+    preferences.preferred_language
   );
   const [aiProvider, setAiProvider] = useState<ProviderPreference>(
-    (user?.preferred_ai_provider as ProviderPreference) || "auto"
+    preferences.preferred_ai_provider
   );
-  const [aiModel, setAiModel] = useState<string>(user?.preferred_ai_model || "");
+  const [aiModel, setAiModel] = useState<string>(preferences.preferred_ai_model || "");
 
   const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<AITestResult | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    setTheme(preferences.theme_preference);
+    setDefaultLang(preferences.preferred_language);
+    setAiProvider(preferences.preferred_ai_provider);
+    setAiModel(preferences.preferred_ai_model || "");
+  }, [preferences]);
 
   const loadAiStatus = async () => {
     try {
@@ -56,15 +61,13 @@ export function SettingsPage() {
     setFeedback(null);
     setSaving(true);
     try {
-      const updated = await api.updatePreferences({
+      await savePreferences({
         theme_preference: theme,
         preferred_language: defaultLang,
         preferred_ai_provider: aiProvider,
         preferred_ai_model: aiModel.trim(),
       });
-      setUser(updated);
-      applyTheme(theme);
-      setFeedback({ type: "ok", text: "Preferences saved successfully." });
+      setFeedback({ type: "ok", text: "Application preferences saved." });
       await loadAiStatus();
     } catch (err) {
       setFeedback({
@@ -93,8 +96,8 @@ export function SettingsPage() {
 
   return (
     <AppShell
-      title="Settings & AI Configuration"
-      subtitle="Customize theme preferences, default editor language, and verify backend LLM providers"
+      title="Application Settings"
+      subtitle="Configure dark theme preferences, default language, and inspect backend AI providers"
     >
       <div className="space-y-6">
         <form onSubmit={handleSavePreferences} className="glass-card rounded-2xl p-6">
@@ -224,7 +227,7 @@ export function SettingsPage() {
               <div>
                 <h2 className="text-base font-semibold text-white">Backend AI Provider Status</h2>
                 <p className="text-xs text-slate-400">
-                  API keys remain securely in backend environment variables (`backend/.env`) and are never stored in browser code.
+                  API keys stay strictly in backend environment variables (`backend/.env`) and are never exposed in browser code.
                 </p>
               </div>
             </div>

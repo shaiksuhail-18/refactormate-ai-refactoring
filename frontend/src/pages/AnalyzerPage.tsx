@@ -5,16 +5,16 @@ import { AppShell } from "../components/layout/AppShell";
 import { CodeEditorPanel } from "../components/editor/CodeEditorPanel";
 import { AnalysisPanel } from "../components/editor/AnalysisPanel";
 import { AiSetupBanner } from "../components/common/AiSetupBanner";
-import { useAuth } from "../context/AuthContext";
+import { usePreferences } from "../context/PreferencesContext";
 import { ApiError, api } from "../services/api";
 import { SUPPORTED_LANGUAGES, getLanguageConfig } from "../utils/languages";
 import type { AIStatus, CodeSessionDetail, SupportedLanguage } from "../types";
 
 export function AnalyzerPage() {
-  const { user } = useAuth();
+  const { preferences } = usePreferences();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const defaultLang = (user?.preferred_language as SupportedLanguage) || "python";
+  const defaultLang = preferences.preferred_language || "python";
   const [language, setLanguage] = useState<SupportedLanguage>(defaultLang);
   const [code, setCode] = useState<string>(getLanguageConfig(defaultLang).starterCode);
   const [title, setTitle] = useState("Code Quality Audit");

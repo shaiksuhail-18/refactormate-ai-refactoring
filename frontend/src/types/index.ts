@@ -10,25 +10,13 @@ export type SupportedLanguage =
 export type ThemePreference = "midnight" | "obsidian" | "deep-navy";
 export type ProviderPreference = "auto" | "gemini" | "openai" | "anthropic" | "ollama";
 
-export interface User {
-  id: number;
-  email: string;
-  username: string;
-  full_name: string;
-  role_title: string;
-  bio: string;
+export interface AppPreferences {
+  client_id: string;
   theme_preference: ThemePreference;
   preferred_language: SupportedLanguage;
   preferred_ai_provider: ProviderPreference;
   preferred_ai_model?: string | null;
-  created_at: string;
-}
-
-export interface AuthTokenResponse {
-  access_token: string;
-  token_type: string;
-  expires_in_minutes: number;
-  user: User;
+  updated_at: string;
 }
 
 export interface Project {

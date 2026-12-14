@@ -13,12 +13,10 @@ import {
 } from "lucide-react";
 import { AppShell } from "../components/layout/AppShell";
 import { QualityBadge } from "../components/common/Badges";
-import { useAuth } from "../context/AuthContext";
 import { ApiError, api } from "../services/api";
 import type { DashboardSummary } from "../types";
 
 export function DashboardPage() {
-  const { user } = useAuth();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,8 +33,8 @@ export function DashboardPage() {
 
   return (
     <AppShell
-      title="Developer Dashboard"
-      subtitle={`Welcome back, ${user?.full_name || "Developer"} — live workspace metrics`}
+      title="RefactorMate Dashboard"
+      subtitle="AI-powered code analysis, optimization, and refactoring workspace"
       actions={
         <div className="flex flex-wrap gap-2">
           <Link
@@ -51,7 +49,7 @@ export function DashboardPage() {
             className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-500 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/20 hover:brightness-110"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
-            New Refactoring
+            Open Workspace
           </Link>
         </div>
       }
@@ -59,7 +57,7 @@ export function DashboardPage() {
       {loading ? (
         <div className="flex items-center gap-3 py-16 text-sm text-slate-400">
           <Loader2 className="h-5 w-5 animate-spin text-indigo-400" />
-          Loading dashboard data...
+          Loading workspace metrics...
         </div>
       ) : error ? (
         <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
@@ -67,27 +65,36 @@ export function DashboardPage() {
         </div>
       ) : summary ? (
         <div className="space-y-6">
-          {/* Welcome Hero Card */}
+          {/* Quick Start Hero Banner */}
           <section className="glass-card relative overflow-hidden rounded-2xl p-6">
             <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-sky-400">
-                  Workspace Overview
+                  Instant Developer Studio
                 </p>
                 <h2 className="mt-1 text-2xl font-bold text-white">
-                  Ready to clean up your next module, {user?.full_name.split(" ")[0]}?
+                  Write Better Code. Automatically.
                 </h2>
                 <p className="mt-1.5 max-w-2xl text-sm text-slate-300">
-                  Paste source code or upload files in the Refactoring Workspace to run real AI quality audits, generate optimized code, and compare every line changed.
+                  Paste source code or upload files across Python, Java, C, C++, JavaScript, TypeScript, and SQL to analyze quality, generate cleaner refactored code, and compare side-by-side diffs immediately.
                 </p>
               </div>
-              <Link
-                to="/workspace"
-                className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 hover:brightness-110"
-              >
-                Start New Refactoring
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+              <div className="flex flex-wrap gap-3">
+                <Link
+                  to="/workspace"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 hover:brightness-110"
+                >
+                  Start Refactoring
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/compare"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700"
+                >
+                  <GitCompare className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                  Compare Code
+                </Link>
+              </div>
             </div>
           </section>
 
@@ -97,13 +104,13 @@ export function DashboardPage() {
               icon={SearchCode}
               label="Total Analyses"
               value={String(summary.total_analyses)}
-              sub="Persisted AI quality audits"
+              sub="AI code quality audits"
             />
             <StatCard
               icon={Sparkles}
               label="Total Refactorings"
               value={String(summary.total_refactorings)}
-              sub={`${summary.total_sessions} total saved sessions`}
+              sub={`${summary.total_sessions} saved sessions`}
             />
             <StatCard
               icon={Gauge}
@@ -123,9 +130,9 @@ export function DashboardPage() {
             />
             <StatCard
               icon={FolderKanban}
-              label="Active Projects"
+              label="Projects"
               value={String(summary.total_projects)}
-              sub="Organized code workspaces"
+              sub="Local anonymous workspaces"
             />
           </section>
 
@@ -143,9 +150,9 @@ export function DashboardPage() {
                 <div className="py-10 text-center text-sm text-slate-400">
                   No saved analyses or refactorings yet.{" "}
                   <Link to="/workspace" className="font-semibold text-sky-400 hover:underline">
-                    Open the Workspace
+                    Open the Refactoring Workspace
                   </Link>{" "}
-                  to run your first session.
+                  to paste code or upload a file.
                 </div>
               ) : (
                 <div className="mt-4 divide-y divide-slate-800/80">
@@ -164,7 +171,7 @@ export function DashboardPage() {
                           </span>
                         </div>
                         <p className="mt-0.5 text-xs text-slate-400">
-                          {s.project_name || "Unassigned"} • {new Date(s.updated_at).toLocaleString()}
+                          {s.project_name || "General Snippets"} • {new Date(s.updated_at).toLocaleString()}
                         </p>
                       </div>
 
@@ -229,16 +236,22 @@ export function DashboardPage() {
                   <Activity className="h-4 w-4 text-indigo-400" aria-hidden="true" />
                   <h2 className="text-base font-semibold text-white">Recent Activity</h2>
                 </div>
-                <ul className="mt-4 space-y-3">
-                  {summary.recent_activity.slice(0, 6).map((act) => (
-                    <li key={act.id} className="text-xs leading-relaxed">
-                      <div className="text-slate-200">{act.description}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {new Date(act.created_at).toLocaleString()}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                {summary.recent_activity.length === 0 ? (
+                  <p className="mt-4 text-xs text-slate-400">
+                    Actions like file uploads, analyses, and refactorings will appear here.
+                  </p>
+                ) : (
+                  <ul className="mt-4 space-y-3">
+                    {summary.recent_activity.slice(0, 6).map((act) => (
+                      <li key={act.id} className="text-xs leading-relaxed">
+                        <div className="text-slate-200">{act.description}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {new Date(act.created_at).toLocaleString()}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
             </div>
           </div>
@@ -246,7 +259,7 @@ export function DashboardPage() {
           {/* Recent Projects */}
           <section className="glass-card rounded-2xl p-5">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3.5">
-              <h2 className="text-base font-semibold text-white">Recent Projects</h2>
+              <h2 className="text-base font-semibold text-white">Projects</h2>
               <Link to="/projects" className="text-xs font-semibold text-sky-400 hover:text-sky-300">
                 Manage projects →
               </Link>

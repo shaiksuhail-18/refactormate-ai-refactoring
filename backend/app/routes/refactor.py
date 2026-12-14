@@ -1,14 +1,13 @@
-"""Core AI code analysis, AI refactoring, secure file upload, and diff endpoints."""
+"""Core AI code analysis, AI refactoring, secure file upload, and diff endpoints (no login required)."""
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai.provider import AINotConfiguredError, AIProviderError
 from app.ai.service import perform_code_analysis, perform_code_refactoring
-from app.auth.dependencies import get_current_user
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import (
@@ -17,7 +16,6 @@ from app.models import (
     CodeSession,
     Project,
     RefactoringResult,
-    User,
 )
 from app.schemas import (
     AnalysisResultResponse,
@@ -27,9 +25,10 @@ from app.schemas import (
     FileUploadResponse,
     RefactoringResultResponse,
 )
+from app.utils.client_id import get_or_create_preferences, require_workspace
 from app.utils.diff_utils import compute_code_diff
 from app.utils.file_validation import validate_and_read_code_file
-from app.utils.rate_limit import rate_limiter
+from app.utils.rate_limit import client_ip, rate_limiter
 
 router = APIRouter(prefix="/code", tags=["code-intelligence"])
 
@@ -41,7 +40,7 @@ class DiffCompareRequest(BaseModel):
 
 def _resolve_or_create_session(
     db: Session,
-    user: User,
+    client_id: str,
     payload: CodeActionRequest,
     status_label: str,
 ) -> CodeSession:
@@ -49,7 +48,7 @@ def _resolve_or_create_session(
     if payload.project_id is not None:
         project = (
             db.query(Project)
-            .filter(Project.id == payload.project_id, Project.user_id == user.id)
+            .filter(Project.id == payload.project_id, Project.client_id == client_id)
             .first()
         )
         if project is None:
@@ -61,7 +60,7 @@ def _resolve_or_create_session(
     if payload.session_id is not None:
         existing = (
             db.query(CodeSession)
-            .filter(CodeSession.id == payload.session_id, CodeSession.user_id == user.id)
+            .filter(CodeSession.id == payload.session_id, CodeSession.client_id == client_id)
             .first()
         )
         if existing is not None and existing.original_code == payload.code and existing.language == payload.language:
@@ -78,7 +77,7 @@ def _resolve_or_create_session(
         else (payload.filename or f"{payload.language.upper()} Refactoring Session")
     )
     session = CodeSession(
-        user_id=user.id,
+        client_id=client_id,
         project_id=project.id if project else None,
         title=auto_title[:160],
         language=payload.language,
@@ -91,7 +90,7 @@ def _resolve_or_create_session(
     return session
 
 
-def _build_session_detail(session: CodeSession) -> CodeSessionDetailResponse:
+def build_session_detail(session: CodeSession) -> CodeSessionDetailResponse:
     latest_analysis = (
         AnalysisResultResponse.model_validate(session.analyses[0])
         if session.analyses
@@ -120,20 +119,21 @@ def _build_session_detail(session: CodeSession) -> CodeSessionDetailResponse:
 
 @router.post("/upload", response_model=FileUploadResponse)
 async def upload_code_file(
+    request: Request,
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> FileUploadResponse:
     """Validate and parse an uploaded source code file without executing it."""
-    rate_limiter.check(f"upload:{current_user.id}", limit=30, window_seconds=60)
+    rate_limiter.check(f"upload:{client_id}:{client_ip(request)}", limit=30, window_seconds=60)
     safe_name, detected_lang, text, size_bytes = await validate_and_read_code_file(
         file, settings.max_upload_bytes
     )
 
     db.add(
         ActivityLog(
-            user_id=current_user.id,
+            client_id=client_id,
             action_type="file_uploaded",
             description=f"Loaded file '{safe_name}' ({detected_lang}, {size_bytes} bytes).",
         )
@@ -152,12 +152,13 @@ async def upload_code_file(
 @router.post("/analyze", response_model=CodeSessionDetailResponse)
 async def analyze_code(
     payload: CodeActionRequest,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> CodeSessionDetailResponse:
     """Analyze code quality, smells, security, and performance via configured AI provider."""
-    rate_limiter.check(f"ai:{current_user.id}", settings.ai_rate_limit_per_minute, 60)
+    rate_limiter.check(f"ai:{client_id}:{client_ip(request)}", settings.ai_rate_limit_per_minute, 60)
 
     if len(payload.code) > settings.max_code_chars:
         raise HTTPException(
@@ -165,13 +166,14 @@ async def analyze_code(
             detail=f"Code input exceeds {settings.max_code_chars} characters.",
         )
 
+    prefs = get_or_create_preferences(db, client_id)
     try:
         analysis_data = await perform_code_analysis(
             code=payload.code,
             language=payload.language,
             settings=settings,
-            preferred_provider=current_user.preferred_ai_provider,
-            preferred_model=current_user.preferred_ai_model,
+            preferred_provider=prefs.preferred_ai_provider,
+            preferred_model=prefs.preferred_ai_model,
             focus_goals=payload.focus_goals,
         )
     except AINotConfiguredError as exc:
@@ -193,16 +195,16 @@ async def analyze_code(
             },
         )
 
-    session = _resolve_or_create_session(db, current_user, payload, status_label="analyzed")
+    session = _resolve_or_create_session(db, client_id, payload, status_label="analyzed")
     analysis_record = AnalysisResult(
         session_id=session.id,
-        user_id=current_user.id,
+        client_id=client_id,
         **analysis_data,
     )
     db.add(analysis_record)
     db.add(
         ActivityLog(
-            user_id=current_user.id,
+            client_id=client_id,
             project_id=session.project_id,
             session_id=session.id,
             action_type="code_analyzed",
@@ -211,18 +213,19 @@ async def analyze_code(
     )
     db.commit()
     db.refresh(session)
-    return _build_session_detail(session)
+    return build_session_detail(session)
 
 
 @router.post("/refactor", response_model=CodeSessionDetailResponse)
 async def refactor_code(
     payload: CodeActionRequest,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> CodeSessionDetailResponse:
     """Refactor source code via configured AI provider, store diff stats, and explain changes."""
-    rate_limiter.check(f"ai:{current_user.id}", settings.ai_rate_limit_per_minute, 60)
+    rate_limiter.check(f"ai:{client_id}:{client_ip(request)}", settings.ai_rate_limit_per_minute, 60)
 
     if len(payload.code) > settings.max_code_chars:
         raise HTTPException(
@@ -230,13 +233,14 @@ async def refactor_code(
             detail=f"Code input exceeds {settings.max_code_chars} characters.",
         )
 
+    prefs = get_or_create_preferences(db, client_id)
     try:
         refactor_data = await perform_code_refactoring(
             code=payload.code,
             language=payload.language,
             settings=settings,
-            preferred_provider=current_user.preferred_ai_provider,
-            preferred_model=current_user.preferred_ai_model,
+            preferred_provider=prefs.preferred_ai_provider,
+            preferred_model=prefs.preferred_ai_model,
             focus_goals=payload.focus_goals,
         )
     except AINotConfiguredError as exc:
@@ -258,16 +262,16 @@ async def refactor_code(
             },
         )
 
-    session = _resolve_or_create_session(db, current_user, payload, status_label="refactored")
+    session = _resolve_or_create_session(db, client_id, payload, status_label="refactored")
     refactor_record = RefactoringResult(
         session_id=session.id,
-        user_id=current_user.id,
+        client_id=client_id,
         **refactor_data,
     )
     db.add(refactor_record)
     db.add(
         ActivityLog(
-            user_id=current_user.id,
+            client_id=client_id,
             project_id=session.project_id,
             session_id=session.id,
             action_type="code_refactored",
@@ -279,15 +283,11 @@ async def refactor_code(
     )
     db.commit()
     db.refresh(session)
-    return _build_session_detail(session)
+    return build_session_detail(session)
 
 
 @router.post("/diff", response_model=DiffStatsResponse)
-def compute_diff(
-    payload: DiffCompareRequest,
-    current_user: User = Depends(get_current_user),
-) -> DiffStatsResponse:
+def compute_diff(payload: DiffCompareRequest) -> DiffStatsResponse:
     """Compute structured line-by-line diff stats between two code snippets."""
-    _ = current_user
     stats = compute_code_diff(payload.original_code, payload.refactored_code)
     return DiffStatsResponse(**stats)

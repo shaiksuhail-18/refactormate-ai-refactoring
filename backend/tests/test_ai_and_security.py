@@ -1,24 +1,23 @@
-"""Tests for AI integration, honest unconfigured errors, file upload validation, diffing, and rate limiting."""
+"""Tests for unauthenticated AI integration, honest errors, upload validation, diffing, and rate limiting."""
 
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.routes import refactor as refactor_route
 
 
-def test_health_and_unconfigured_ai_status(client: TestClient, auth_headers: dict[str, str]) -> None:
+def test_health_and_unconfigured_ai_status(client: TestClient, client_headers: dict[str, str]) -> None:
     health = client.get("/api/health")
     assert health.status_code == 200
     assert health.json()["status"] == "ok"
 
-    ai_status = client.get("/api/ai/status", headers=auth_headers)
+    ai_status = client.get("/api/ai/status", headers=client_headers)
     assert ai_status.status_code == 200
     assert ai_status.json()["configured"] is False
 
-    # Calling analyze without API key MUST return honest 503 AI_NOT_CONFIGURED (never fake data)
+    # Calling analyze without API key returns honest 503 AI_NOT_CONFIGURED (never fake data)
     res = client.post(
         "/api/code/analyze",
-        headers=auth_headers,
+        headers=client_headers,
         json={"code": "def f(a,b):\n    c = a + b\n    return c", "language": "python"},
     )
     assert res.status_code == 503
@@ -37,7 +36,7 @@ def test_masked_keys_never_expose_secret(client: TestClient, test_settings: Sett
 
 
 def test_analyze_refactor_history_and_diff_pipeline(
-    client: TestClient, auth_headers: dict[str, str], monkeypatch
+    client: TestClient, client_headers: dict[str, str], monkeypatch
 ) -> None:
     async def fake_invoke_json(settings, system_prompt, user_prompt, preferred_provider=None, preferred_model=None):
         if "Refactor the provided source code" in system_prompt:
@@ -116,7 +115,7 @@ def test_analyze_refactor_history_and_diff_pipeline(
     original = "def f(a,b):\n    c = a + b\n    return c\n"
     analyzed = client.post(
         "/api/code/analyze",
-        headers=auth_headers,
+        headers=client_headers,
         json={"code": original, "language": "python", "title": "Add helper"},
     )
     assert analyzed.status_code == 200
@@ -127,7 +126,7 @@ def test_analyze_refactor_history_and_diff_pipeline(
 
     refactored = client.post(
         "/api/code/refactor",
-        headers=auth_headers,
+        headers=client_headers,
         json={
             "code": original,
             "language": "python",
@@ -143,72 +142,68 @@ def test_analyze_refactor_history_and_diff_pipeline(
     assert r_data["latest_refactoring"]["diff_stats"]["modified_lines"] >= 1
 
     # Search history
-    hist = client.get("/api/history?q=Add%20helper&language=python", headers=auth_headers)
+    hist = client.get("/api/history?q=Add%20helper&language=python", headers=client_headers)
     assert hist.status_code == 200
     assert len(hist.json()) == 1
     assert hist.json()[0]["quality_score_after"] == 92
 
     # Dashboard reflects real stored analysis + refactoring
-    dash = client.get("/api/dashboard/summary", headers=auth_headers)
+    dash = client.get("/api/dashboard/summary", headers=client_headers)
     assert dash.status_code == 200
     assert dash.json()["total_analyses"] == 1
     assert dash.json()["total_refactorings"] == 1
     assert dash.json()["average_quality_after"] == 92.0
 
     # Delete history item
-    del_resp = client.delete(f"/api/history/{session_id}", headers=auth_headers)
+    del_resp = client.delete(f"/api/history/{session_id}", headers=client_headers)
     assert del_resp.status_code == 200
-    assert client.get(f"/api/history/{session_id}", headers=auth_headers).status_code == 404
+    assert client.get(f"/api/history/{session_id}", headers=client_headers).status_code == 404
 
 
-def test_file_upload_validation_and_security(client: TestClient, auth_headers: dict[str, str]) -> None:
-    # Valid Python upload with path traversal in filename
+def test_file_upload_validation_and_security(client: TestClient, client_headers: dict[str, str]) -> None:
     ok = client.post(
         "/api/code/upload",
-        headers=auth_headers,
+        headers=client_headers,
         files={"file": ("../../sample.py", b"def greet(name: str) -> str:\n    return f'Hi {name}'\n", "text/plain")},
     )
     assert ok.status_code == 200
     assert ok.json()["filename"] == "sample.py"
     assert ok.json()["detected_language"] == "python"
 
-    # Disallowed extension
     bad_ext = client.post(
         "/api/code/upload",
-        headers=auth_headers,
+        headers=client_headers,
         files={"file": ("malware.exe", b"MZ...", "application/octet-stream")},
     )
     assert bad_ext.status_code == 400
 
-    # Binary null bytes inside .py
     null_bytes = client.post(
         "/api/code/upload",
-        headers=auth_headers,
+        headers=client_headers,
         files={"file": ("bad.py", b"print('hi')\x00\x01", "text/plain")},
     )
     assert null_bytes.status_code == 400
 
-    # Oversized file (> 4096 bytes in test_settings)
     oversized = client.post(
         "/api/code/upload",
-        headers=auth_headers,
+        headers=client_headers,
         files={"file": ("big.py", b"x = 1\n" * 1000, "text/plain")},
     )
     assert oversized.status_code == 413
 
 
-def test_rate_limiting_returns_429(client: TestClient, auth_headers: dict[str, str], test_settings: Settings) -> None:
+def test_rate_limiting_returns_429(client: TestClient, client_headers: dict[str, str], test_settings: Settings) -> None:
     test_settings.ai_rate_limit_per_minute = 2
     for _ in range(2):
         r = client.post(
             "/api/code/analyze",
-            headers=auth_headers,
+            headers=client_headers,
             json={"code": "x = 1", "language": "python"},
         )
         assert r.status_code == 503
     third = client.post(
         "/api/code/analyze",
-        headers=auth_headers,
+        headers=client_headers,
         json={"code": "x = 1", "language": "python"},
     )
     assert third.status_code == 429

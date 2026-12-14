@@ -32,12 +32,13 @@ DATABASE_URL=postgresql+psycopg://refactormate_user:choose-a-strong-password@loc
 
 ## Data Models
 
+All workspace records are keyed by an anonymous `client_id` (`X-Client-Id` header or `local-workspace` default) without storing any personal information.
+
 | Table | Purpose |
 | :--- | :--- |
-| `users` | User accounts, Argon2id password hashes, role/bio, theme and AI preferences |
-| `revoked_tokens` | Server-side JWT blacklist populated on `/api/auth/logout` |
-| `projects` | Logical project containers owned by a user |
+| `app_preferences` | Theme, default editor language, and AI provider preferences per workspace |
+| `projects` | Logical project containers |
 | `code_sessions` | Submitted code snapshots, language, optional filename, and status |
 | `analysis_results` | Quality/readability/complexity/maintainability scores, issues, smells, security, performance, AST metrics |
 | `refactoring_results` | Refactored code, before/after scores, structured explanations, expected benefits, diff statistics |
-| `activity_logs` | Timestamped audit events powering the dashboard recent activity feed |
+| `activity_logs` | Timestamped workspace audit events powering the dashboard recent activity feed |

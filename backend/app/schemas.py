@@ -1,10 +1,9 @@
-"""Pydantic request and response schemas with strict input validation."""
+"""Pydantic request and response schemas without user authentication or personal fields."""
 
-import re
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 SupportedLanguage = Literal[
     "python",
@@ -17,85 +16,27 @@ SupportedLanguage = Literal[
 ]
 ThemePreference = Literal["midnight", "obsidian", "deep-navy"]
 ProviderPreference = Literal["auto", "gemini", "openai", "anthropic", "ollama"]
-SeverityLevel = Literal["critical", "high", "medium", "low", "info"]
 
 
-# ---------------- Auth & User ----------------
+# ---------------- Application Preferences ----------------
 
 
-class UserRegisterRequest(BaseModel):
-    email: EmailStr
-    username: str = Field(min_length=3, max_length=32)
-    full_name: str = Field(min_length=2, max_length=100)
-    password: str = Field(min_length=8, max_length=128)
-
-    @field_validator("username")
-    @classmethod
-    def validate_username(cls, v: str) -> str:
-        cleaned = v.strip()
-        if not re.match(r"^[a-zA-Z0-9_-]{3,32}$", cleaned):
-            raise ValueError("Username may only contain letters, numbers, underscores, and hyphens.")
-        return cleaned
-
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, v: str) -> str:
-        if not re.search(r"[A-Za-z]", v) or not re.search(r"\d", v):
-            raise ValueError("Password must contain at least one letter and one number.")
-        return v
-
-
-class UserLoginRequest(BaseModel):
-    identifier: str = Field(min_length=3, max_length=255, description="Email or username")
-    password: str = Field(min_length=1, max_length=128)
-
-
-class UserProfileUpdate(BaseModel):
-    full_name: Optional[str] = Field(default=None, min_length=2, max_length=100)
-    role_title: Optional[str] = Field(default=None, min_length=2, max_length=100)
-    bio: Optional[str] = Field(default=None, max_length=1000)
-
-
-class UserSettingsUpdate(BaseModel):
+class AppPreferencesUpdate(BaseModel):
     theme_preference: Optional[ThemePreference] = None
     preferred_language: Optional[SupportedLanguage] = None
     preferred_ai_provider: Optional[ProviderPreference] = None
     preferred_ai_model: Optional[str] = Field(default=None, max_length=120)
 
 
-class PasswordChangeRequest(BaseModel):
-    current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=8, max_length=128)
-
-    @field_validator("new_password")
-    @classmethod
-    def validate_new_password(cls, v: str) -> str:
-        if not re.search(r"[A-Za-z]", v) or not re.search(r"\d", v):
-            raise ValueError("Password must contain at least one letter and one number.")
-        return v
-
-
-class UserResponse(BaseModel):
+class AppPreferencesResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
-    email: EmailStr
-    username: str
-    full_name: str
-    role_title: str
-    bio: str
+    client_id: str
     theme_preference: str
     preferred_language: str
     preferred_ai_provider: str
     preferred_ai_model: Optional[str] = None
-    created_at: datetime
-
-
-class AuthTokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    expires_in_minutes: int
-    user: UserResponse
+    updated_at: datetime
 
 
 # ---------------- Projects ----------------

@@ -1,7 +1,7 @@
 import type {
   AIStatus,
   AITestResult,
-  AuthTokenResponse,
+  AppPreferences,
   CodeSessionDetail,
   CodeSessionSummary,
   DashboardSummary,
@@ -9,11 +9,10 @@ import type {
   FileUploadResponse,
   Project,
   SupportedLanguage,
-  User,
 } from "../types";
 
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
-const TOKEN_STORAGE_KEY = "refactormate_token";
+const CLIENT_ID_STORAGE_KEY = "refactormate_client_id";
 
 export class ApiError extends Error {
   status: number;
@@ -29,27 +28,25 @@ export class ApiError extends Error {
   }
 }
 
-export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
-}
-
-export function setStoredToken(token: string | null): void {
-  if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
+export function getAnonymousClientId(): string {
+  let id = localStorage.getItem(CLIENT_ID_STORAGE_KEY);
+  if (!id || !/^[a-zA-Z0-9_-]{3,64}$/.test(id)) {
+    const raw =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `ws-${Math.random().toString(36).slice(2, 12)}`;
+    id = `rm-${raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}`;
+    localStorage.setItem(CLIENT_ID_STORAGE_KEY, id);
   }
+  return id;
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
+  headers.set("X-Client-Id", getAnonymousClientId());
 
   let response: Response;
   try {
@@ -79,7 +76,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       if (typeof detail === "string") {
         message = detail;
       } else if (Array.isArray(detail) && detail.length > 0) {
-        const first = detail[0] as { msg?: string; loc?: string[] };
+        const first = detail[0] as { msg?: string };
         message = first?.msg || message;
       } else if (detail && typeof detail === "object") {
         const obj = detail as { message?: string; code?: string; ai_status?: AIStatus };
@@ -101,46 +98,15 @@ export const api = {
   getAiStatus: () => request<AIStatus>("/ai/status"),
   testAiConnection: () => request<AITestResult>("/ai/test", { method: "POST" }),
 
-  // Auth
-  register: (data: {
-    email: string;
-    username: string;
-    full_name: string;
-    password: string;
-  }) =>
-    request<AuthTokenResponse>("/auth/register", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-
-  login: (data: { identifier: string; password: string }) =>
-    request<AuthTokenResponse>("/auth/login", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-
-  logout: () => request<{ message: string }>("/auth/logout", { method: "POST" }),
-  getMe: () => request<User>("/auth/me"),
-  changePassword: (data: { current_password: string; new_password: string }) =>
-    request<{ message: string }>("/auth/password", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-
-  // Account & Preferences
-  updateProfile: (data: { full_name?: string; role_title?: string; bio?: string }) =>
-    request<User>("/account/profile", {
-      method: "PATCH",
-      body: JSON.stringify(data),
-    }),
-
+  // Application Preferences (anonymous, zero personal info)
+  getPreferences: () => request<AppPreferences>("/preferences"),
   updatePreferences: (data: {
     theme_preference?: string;
     preferred_language?: string;
     preferred_ai_provider?: string;
     preferred_ai_model?: string;
   }) =>
-    request<User>("/account/preferences", {
+    request<AppPreferences>("/preferences", {
       method: "PATCH",
       body: JSON.stringify(data),
     }),

@@ -1,4 +1,4 @@
-"""Session history search, retrieval, and deletion endpoints."""
+"""Session history search, retrieval, and deletion endpoints for anonymous workspaces."""
 
 from typing import Optional
 
@@ -6,11 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import get_current_user
 from app.database import get_db
-from app.models import ActivityLog, CodeSession, User
-from app.routes.refactor import _build_session_detail
+from app.models import ActivityLog, CodeSession
+from app.routes.refactor import build_session_detail
 from app.schemas import CodeSessionDetailResponse, CodeSessionSummaryResponse
+from app.utils.client_id import require_workspace
 
 router = APIRouter(prefix="/history", tags=["history"])
 
@@ -59,11 +59,11 @@ def list_history(
     project_id: Optional[int] = Query(default=None),
     session_status: Optional[str] = Query(default=None, alias="status", max_length=32),
     limit: int = Query(default=50, ge=1, le=200),
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
 ) -> list[CodeSessionSummaryResponse]:
     """List and search previous code analysis and refactoring sessions."""
-    query = db.query(CodeSession).filter(CodeSession.user_id == current_user.id)
+    query = db.query(CodeSession).filter(CodeSession.client_id == client_id)
 
     if language:
         query = query.filter(CodeSession.language == language.lower().strip())
@@ -88,30 +88,30 @@ def list_history(
 @router.get("/{session_id}", response_model=CodeSessionDetailResponse)
 def get_history_item(
     session_id: int,
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
 ) -> CodeSessionDetailResponse:
     """Retrieve complete session details including analysis and refactoring outputs."""
     session = (
         db.query(CodeSession)
-        .filter(CodeSession.id == session_id, CodeSession.user_id == current_user.id)
+        .filter(CodeSession.id == session_id, CodeSession.client_id == client_id)
         .first()
     )
     if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
-    return _build_session_detail(session)
+    return build_session_detail(session)
 
 
 @router.delete("/{session_id}")
 def delete_history_item(
     session_id: int,
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Delete a saved code session and its child analysis/refactoring records."""
     session = (
         db.query(CodeSession)
-        .filter(CodeSession.id == session_id, CodeSession.user_id == current_user.id)
+        .filter(CodeSession.id == session_id, CodeSession.client_id == client_id)
         .first()
     )
     if session is None:
@@ -121,7 +121,7 @@ def delete_history_item(
     db.delete(session)
     db.add(
         ActivityLog(
-            user_id=current_user.id,
+            client_id=client_id,
             action_type="history_deleted",
             description=f"Deleted session '{title}'.",
         )

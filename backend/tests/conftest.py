@@ -8,9 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
-# Force isolated test settings before importing app modules
 os.environ["DATABASE_URL"] = "sqlite:///./data/test_refactormate.db"
-os.environ["JWT_SECRET_KEY"] = "pytest-secret-key-at-least-32-characters-long"
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["OPENAI_API_KEY"] = ""
 os.environ["ANTHROPIC_API_KEY"] = ""
@@ -57,7 +55,6 @@ def db_session(tmp_path) -> Generator[Session, None, None]:
 @pytest.fixture()
 def test_settings() -> Settings:
     return Settings(
-        jwt_secret_key="pytest-secret-key-at-least-32-characters-long",
         database_url="sqlite:///:memory:",
         gemini_api_key="",
         openai_api_key="",
@@ -65,7 +62,6 @@ def test_settings() -> Settings:
         ollama_enabled=False,
         max_upload_bytes=4096,
         ai_rate_limit_per_minute=20,
-        auth_rate_limit_per_minute=30,
     )
 
 
@@ -85,16 +81,5 @@ def client(db_session: Session, test_settings: Settings) -> Generator[TestClient
 
 
 @pytest.fixture()
-def auth_headers(client: TestClient) -> dict[str, str]:
-    resp = client.post(
-        "/api/auth/register",
-        json={
-            "email": "dev@refactormate.io",
-            "username": "devtester",
-            "full_name": "Dev Tester",
-            "password": "Password123",
-        },
-    )
-    assert resp.status_code == 201, resp.text
-    token = resp.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+def client_headers() -> dict[str, str]:
+    return {"X-Client-Id": "pytest-anon-client"}

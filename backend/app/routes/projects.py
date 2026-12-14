@@ -3,15 +3,15 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import get_current_user
 from app.database import get_db
-from app.models import ActivityLog, Project, User
+from app.models import ActivityLog, Project
 from app.schemas import ProjectCreateRequest, ProjectResponse, ProjectUpdateRequest
+from app.utils.client_id import require_workspace
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def _to_project_response(project: Project) -> ProjectResponse:
+def to_project_response(project: Project) -> ProjectResponse:
     sessions = project.sessions or []
     latest_score = None
     for s in sorted(sessions, key=lambda x: x.updated_at, reverse=True):
@@ -36,28 +36,28 @@ def _to_project_response(project: Project) -> ProjectResponse:
 
 @router.get("", response_model=list[ProjectResponse])
 def list_projects(
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
 ) -> list[ProjectResponse]:
-    """List all projects belonging to the authenticated user."""
+    """List all projects in the current workspace."""
     projects = (
         db.query(Project)
-        .filter(Project.user_id == current_user.id)
+        .filter(Project.client_id == client_id)
         .order_by(Project.updated_at.desc())
         .all()
     )
-    return [_to_project_response(p) for p in projects]
+    return [to_project_response(p) for p in projects]
 
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)
 def create_project(
     payload: ProjectCreateRequest,
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
 ) -> ProjectResponse:
     """Create a new project workspace."""
     project = Project(
-        user_id=current_user.id,
+        client_id=client_id,
         name=payload.name.strip(),
         description=payload.description.strip(),
         primary_language=payload.primary_language,
@@ -66,7 +66,7 @@ def create_project(
     db.flush()
     db.add(
         ActivityLog(
-            user_id=current_user.id,
+            client_id=client_id,
             project_id=project.id,
             action_type="project_created",
             description=f"Created project '{project.name}' ({project.primary_language}).",
@@ -74,37 +74,37 @@ def create_project(
     )
     db.commit()
     db.refresh(project)
-    return _to_project_response(project)
+    return to_project_response(project)
 
 
 @router.get("/{project_id}", response_model=ProjectResponse)
 def get_project(
     project_id: int,
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
 ) -> ProjectResponse:
     """Retrieve a single project by ID."""
     project = (
         db.query(Project)
-        .filter(Project.id == project_id, Project.user_id == current_user.id)
+        .filter(Project.id == project_id, Project.client_id == client_id)
         .first()
     )
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
-    return _to_project_response(project)
+    return to_project_response(project)
 
 
 @router.patch("/{project_id}", response_model=ProjectResponse)
 def update_project(
     project_id: int,
     payload: ProjectUpdateRequest,
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
 ) -> ProjectResponse:
     """Update project metadata."""
     project = (
         db.query(Project)
-        .filter(Project.id == project_id, Project.user_id == current_user.id)
+        .filter(Project.id == project_id, Project.client_id == client_id)
         .first()
     )
     if project is None:
@@ -119,19 +119,19 @@ def update_project(
 
     db.commit()
     db.refresh(project)
-    return _to_project_response(project)
+    return to_project_response(project)
 
 
 @router.delete("/{project_id}")
 def delete_project(
     project_id: int,
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Delete a project and its sessions."""
     project = (
         db.query(Project)
-        .filter(Project.id == project_id, Project.user_id == current_user.id)
+        .filter(Project.id == project_id, Project.client_id == client_id)
         .first()
     )
     if project is None:
@@ -141,7 +141,7 @@ def delete_project(
     db.delete(project)
     db.add(
         ActivityLog(
-            user_id=current_user.id,
+            client_id=client_id,
             action_type="project_deleted",
             description=f"Deleted project '{name}'.",
         )

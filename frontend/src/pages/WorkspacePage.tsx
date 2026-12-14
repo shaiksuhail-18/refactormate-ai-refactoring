@@ -18,7 +18,7 @@ import { CodeEditorPanel } from "../components/editor/CodeEditorPanel";
 import { DiffViewerPanel } from "../components/editor/DiffViewerPanel";
 import { AnalysisPanel } from "../components/editor/AnalysisPanel";
 import { AiSetupBanner } from "../components/common/AiSetupBanner";
-import { useAuth } from "../context/AuthContext";
+import { usePreferences } from "../context/PreferencesContext";
 import { ApiError, api } from "../services/api";
 import {
   SUPPORTED_LANGUAGES,
@@ -32,17 +32,45 @@ import type {
   SupportedLanguage,
 } from "../types";
 
+const DRAFT_STORAGE_KEY = "refactormate_workspace_draft";
+
 export function WorkspacePage() {
   const { sessionId } = useParams<{ sessionId?: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { preferences } = usePreferences();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const initialLang = (user?.preferred_language as SupportedLanguage) || "python";
-  const [language, setLanguage] = useState<SupportedLanguage>(initialLang);
-  const [originalCode, setOriginalCode] = useState<string>(
-    getLanguageConfig(initialLang).starterCode
-  );
+  const defaultLang = preferences.preferred_language || "python";
+
+  const [language, setLanguage] = useState<SupportedLanguage>(() => {
+    if (sessionId) return defaultLang;
+    try {
+      const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as { language?: SupportedLanguage };
+        if (parsed.language) return parsed.language;
+      }
+    } catch {
+      // ignore
+    }
+    return defaultLang;
+  });
+
+  const [originalCode, setOriginalCode] = useState<string>(() => {
+    if (!sessionId) {
+      try {
+        const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved) as { code?: string };
+          if (typeof parsed.code === "string" && parsed.code.length > 0) return parsed.code;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return getLanguageConfig(defaultLang).starterCode;
+  });
+
   const [refactoredCode, setRefactoredCode] = useState<string>("");
   const [sessionTitle, setSessionTitle] = useState<string>("Code Refactoring Session");
   const [filename, setFilename] = useState<string | undefined>(undefined);
@@ -62,6 +90,19 @@ export function WorkspacePage() {
     message: string;
     aiStatus?: AIStatus | null;
   } | null>(null);
+
+  useEffect(() => {
+    if (!sessionId) {
+      try {
+        localStorage.setItem(
+          DRAFT_STORAGE_KEY,
+          JSON.stringify({ language, code: originalCode })
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, [language, originalCode, sessionId]);
 
   useEffect(() => {
     api
@@ -205,7 +246,8 @@ export function WorkspacePage() {
   };
 
   const handleReset = () => {
-    setOriginalCode(getLanguageConfig(language).starterCode);
+    const starter = getLanguageConfig(language).starterCode;
+    setOriginalCode(starter);
     setRefactoredCode("");
     setActiveSession(null);
     setFilename(undefined);
@@ -214,6 +256,7 @@ export function WorkspacePage() {
     setErrorMsg(null);
     setAiSetupPrompt(null);
     setViewMode("editors");
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
     if (sessionId) {
       navigate("/workspace", { replace: true });
     }
@@ -414,7 +457,6 @@ export function WorkspacePage() {
           />
         ) : (
           <div className="grid gap-5 xl:grid-cols-2">
-            {/* Original Code Panel */}
             <section className="glass-card rounded-2xl p-4">
               <div className="mb-3 flex items-center justify-between">
                 <div>
@@ -435,7 +477,6 @@ export function WorkspacePage() {
               />
             </section>
 
-            {/* Refactored Code Panel */}
             <section className="glass-card rounded-2xl p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -494,7 +535,6 @@ export function WorkspacePage() {
           </div>
         )}
 
-        {/* Analysis & Explanations Report */}
         {(activeSession?.latest_analysis || activeSession?.latest_refactoring) && (
           <AnalysisPanel
             analysis={activeSession.latest_analysis}

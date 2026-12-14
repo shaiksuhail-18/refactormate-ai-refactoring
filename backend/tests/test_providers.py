@@ -71,7 +71,6 @@ async def test_all_provider_request_and_response_adapters(monkeypatch) -> None:
     monkeypatch.setattr("app.ai.provider.httpx.AsyncClient", patched_client)
 
     settings = Settings(
-        jwt_secret_key="test-secret-key-at-least-32-chars-long",
         gemini_api_key="gem-key-1234",
         openai_api_key="oai-key-5678",
         anthropic_api_key="ant-key-9012",
@@ -113,7 +112,6 @@ async def test_provider_http_error_sanitized(monkeypatch) -> None:
     monkeypatch.setattr("app.ai.provider.httpx.AsyncClient", patched_client)
 
     settings = Settings(
-        jwt_secret_key="test-secret-key-at-least-32-chars-long",
         openai_api_key="secret-should-not-leak",
         ai_provider="openai",
     )
@@ -124,10 +122,9 @@ async def test_provider_http_error_sanitized(monkeypatch) -> None:
     assert "secret-should-not-leak" not in exc_info.value.message
 
 
-def test_code_diff_endpoint(client: TestClient, auth_headers: dict[str, str]) -> None:
+def test_code_diff_endpoint(client: TestClient) -> None:
     resp = client.post(
         "/api/code/diff",
-        headers=auth_headers,
         json={
             "original_code": "a = 1\nb = 2\nc = a + b\n",
             "refactored_code": "def add(x: int, y: int) -> int:\n    return x + y\n",

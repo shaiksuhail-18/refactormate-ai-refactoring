@@ -1,51 +1,51 @@
-"""Dashboard metrics endpoint backed by real database queries."""
+"""Dashboard metrics endpoint backed by real database queries without user authentication."""
 
 from collections import Counter
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import get_current_user
 from app.database import get_db
-from app.models import ActivityLog, AnalysisResult, CodeSession, Project, RefactoringResult, User
+from app.models import ActivityLog, AnalysisResult, CodeSession, Project, RefactoringResult
 from app.routes.history import to_session_summary
-from app.routes.projects import _to_project_response
+from app.routes.projects import to_project_response
 from app.schemas import ActivityItemResponse, DashboardSummaryResponse
+from app.utils.client_id import require_workspace
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 
 @router.get("/summary", response_model=DashboardSummaryResponse)
 def get_dashboard_summary(
-    current_user: User = Depends(get_current_user),
+    client_id: str = Depends(require_workspace),
     db: Session = Depends(get_db),
 ) -> DashboardSummaryResponse:
-    """Aggregate real user metrics, quality scores, recent projects, sessions, and activity."""
+    """Aggregate workspace metrics, quality scores, recent projects, sessions, and activity."""
     projects = (
         db.query(Project)
-        .filter(Project.user_id == current_user.id)
+        .filter(Project.client_id == client_id)
         .order_by(Project.updated_at.desc())
         .all()
     )
     sessions = (
         db.query(CodeSession)
-        .filter(CodeSession.user_id == current_user.id)
+        .filter(CodeSession.client_id == client_id)
         .order_by(CodeSession.updated_at.desc())
         .all()
     )
     analyses = (
         db.query(AnalysisResult)
-        .filter(AnalysisResult.user_id == current_user.id)
+        .filter(AnalysisResult.client_id == client_id)
         .all()
     )
     refactorings = (
         db.query(RefactoringResult)
-        .filter(RefactoringResult.user_id == current_user.id)
+        .filter(RefactoringResult.client_id == client_id)
         .all()
     )
     activities = (
         db.query(ActivityLog)
-        .filter(ActivityLog.user_id == current_user.id)
+        .filter(ActivityLog.client_id == client_id)
         .order_by(ActivityLog.created_at.desc())
         .limit(12)
         .all()
@@ -71,7 +71,7 @@ def get_dashboard_summary(
         average_quality_score=avg_before,
         average_quality_after=avg_after,
         language_breakdown=lang_counts,
-        recent_projects=[_to_project_response(p) for p in projects[:4]],
+        recent_projects=[to_project_response(p) for p in projects[:4]],
         recent_sessions=[to_session_summary(s) for s in sessions[:6]],
         recent_activity=[ActivityItemResponse.model_validate(a) for a in activities],
     )
